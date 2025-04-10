@@ -10,8 +10,8 @@ directly into an editor. Built in 2024–2025 with Python and Google Gemini.
 3. AutoCode sends the prompt to Gemini and types the generated code into the
    next field using simulated keystrokes.
 
-The interface offers fast typing and an adjustable delay. **Stop** ends
-clipboard monitoring, and **~** cancels the current typing operation.
+The interface offers fast typing and an adjustable delay. **Stop** closes
+AutoCode, and **~** cancels the current typing operation.
 
 ## Run the desktop client
 
@@ -23,13 +23,20 @@ $env:GEMINI_API_KEY = "your-api-key"
 py autocode.py
 ```
 
-Enter a Gemini model available to your API key. The preset model names are
-from the original prototype. Use a scratch editor or form for your first run
-so that the next field can be safely replaced.
+Click **Start**, switch to your editor or form, and copy a prompt. AutoCode
+tabs to the next field and replaces its contents with the generated code.
+Start with a scratch document. You can enter a different Gemini model in
+the app if your API key has access to a different model.
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
 | [`autocode.py`](autocode.py) | Tkinter desktop client and application entry point. |
-| [`requirements.txt`](requirements.txt) | Python dependencies for the desktop client. |
+| [`desktop_analytics.py`](desktop_analytics.py) | Original desktop variant with session analytics. |
+| [`analytics_server.py`](analytics_server.py) | Original Flask server for analytics and log uploads. |
+| [`requirements.txt`](requirements.txt) | Python dependencies for running `autocode.py`. |
+
+Run `autocode.py` for the local clipboard workflow. The analytics files
+document the original telemetry implementation. The desktop app runs without
+the Flask server.

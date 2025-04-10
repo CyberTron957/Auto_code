@@ -1,198 +1,212 @@
 import os
-import platform
-import random
-import threading
 import tkinter as tk
-from queue import Empty, SimpleQueue
-from tkinter import messagebox, ttk
-
-import google.generativeai as genai
+from tkinter import ttk, messagebox
+import threading
 import pyautogui
+import random
+import time
 import pyperclip
 from pynput.keyboard import Controller, Key, Listener
+from google import genai
+from google.genai import types
+import platform
 
+
+os_name = platform.system()
+
+keyboard_controller = Controller()
 
 class CodeTypingBot:
+
     def __init__(self):
+        self.stop_typing = False
+        self.cancel_typing = threading.Event()
+        self.previous_clipboard_content = ""
+        self.humantype = False
+        self.speed_frame = None
+        self.monitor_thread = None
+
+        self.setup_ui()
+        self.setup_keyboard_listener()
+
+    def setup_ui(self):
         self.root = tk.Tk()
         self.root.title("AutoCode")
-        self.root.resizable(False, False)
-        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.root.geometry("450x570")
 
-        self.model = tk.StringVar(value="gemini-1.5-flash")
-        self.language = tk.StringVar(value="python")
-        self.adjustable_speed = tk.BooleanVar()
-        self.speed = tk.DoubleVar(value=0.15)
-        self.status = tk.StringVar(value="Ready")
+        self.model_var = tk.StringVar(value=os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"))
+        self.lang_var = tk.StringVar(value="python")
+        self.checkbox_var = tk.IntVar()
+        self.typing_delay = 0.15
+        self.speed_var = tk.DoubleVar(value=self.typing_delay)
+        self.speed_var.trace_add("write", self.update_typing_delay)
 
-        self.keyboard = Controller()
-        self.modifier = "command" if platform.system() == "Darwin" else "ctrl"
-        self.stop_requested = threading.Event()
-        self.cancel_typing = threading.Event()
-        self.messages = SimpleQueue()
-        self.worker = None
 
-        self.build_ui()
-        self.listener = Listener(on_press=self.on_key_press)
-        self.listener.start()
-        self.root.after(100, self.update_status)
+        self.create_widgets()
 
-    def build_ui(self):
-        frame = ttk.Frame(self.root, padding=24)
-        frame.grid(sticky="nsew")
-        frame.columnconfigure(1, weight=1)
 
-        ttk.Label(frame, text="AutoCode", font=("TkDefaultFont", 18, "bold")).grid(
-            row=0, column=0, columnspan=2, sticky="w"
-        )
-        ttk.Label(
-            frame,
-            text="Start monitoring, then copy a prompt in your editor.\n"
-            "AutoCode types into the next field. Press ~ to cancel typing.",
-            justify="left",
-        ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(6, 20))
+    def quit_program(self):
+        self.stop_typing = True
+        self.cancel_typing.set()
+        messagebox.showinfo("Info", "Program is closing")
+        self.root.quit()
+        self.root.destroy()
 
-        ttk.Label(frame, text="Model").grid(row=2, column=0, sticky="w", padx=(0, 12))
-        ttk.Combobox(
-            frame, textvariable=self.model,
-            values=("gemini-1.5-flash", "gemini-1.5-pro"),
-        ).grid(row=2, column=1, sticky="ew")
-        ttk.Label(frame, text="Language").grid(row=3, column=0, sticky="w")
-        ttk.Combobox(
-            frame, textvariable=self.language, values=("python", "java", "C", "C++"),
-        ).grid(row=3, column=1, sticky="ew", pady=8)
 
-        ttk.Checkbutton(
-            frame, text="Adjustable typing delay", variable=self.adjustable_speed,
-            command=self.update_speed_control,
-        ).grid(row=4, column=0, columnspan=2, sticky="w", pady=(4, 0))
-        ttk.Label(frame, text="Delay").grid(row=5, column=0, sticky="w")
-        self.speed_slider = ttk.Scale(frame, from_=0.01, to=0.25, variable=self.speed)
-        self.speed_slider.grid(row=5, column=1, sticky="ew")
-        self.update_speed_control()
+    def create_widgets(self):
+        instructions= '''1. Click Start and copy a prompt from your editor.
+        2. AutoCode moves to the next field and types the result.
+        3. Press '~' to cancel typing.
 
-        controls = ttk.Frame(frame)
-        controls.grid(row=6, column=0, columnspan=2, sticky="w", pady=(18, 8))
-        self.start_button = ttk.Button(controls, text="Start", command=self.start_monitoring)
-        self.start_button.pack(side="left")
-        self.stop_button = ttk.Button(controls, text="Stop", command=self.stop_monitoring)
-        self.stop_button.pack(side="left", padx=(8, 0))
-        self.stop_button.state(["disabled"])
-        ttk.Label(frame, textvariable=self.status, wraplength=350).grid(
-            row=7, column=0, columnspan=2, sticky="w"
-        )
+        *Quit and restart the program if any error'''
+        report='''Report bugs at: https://github.com/CyberTron957/Auto_code'''
 
-    def update_speed_control(self):
-        self.speed_slider.state(["!disabled"] if self.adjustable_speed.get() else ["disabled"])
+        ttk.Label(self.root, text="Select Model:").pack(pady=5)
+        ttk.Combobox(self.root, textvariable=self.model_var, values=["gemini-3.8-flash"]).pack(pady=5)
+
+        ttk.Label(self.root, text="Select Language:").pack(pady=5)
+        ttk.Combobox(self.root, textvariable=self.lang_var, values=["python", "java", "C","C++"]).pack(pady=5)
+
+        self.human_type_checkbox = ttk.Checkbutton(self.root, text="Human-like Typing", variable=self.checkbox_var, command=self.toggle_human_typing)
+        self.human_type_checkbox.pack(pady=10)
+
+        # Create the slider widgets but don't pack them yet
+        self.speed_frame = ttk.Frame(self.root)
+        self.speed_label = ttk.Label(self.speed_frame, text="Typing Speed:")
+        self.speed_slider = ttk.Scale(self.speed_frame, from_=0.01, to=0.25, orient='horizontal', variable=self.speed_var, length=200)
+        self.speed_labels = ttk.Label(self.speed_frame, text="Fast                   Medium                   Slow")
+
+        ttk.Button(self.root, text="Start", command=self.start_monitoring).pack(pady=10)
+        ttk.Button(self.root, text="Stop", command=self.quit_program).pack(pady=10)
+        #ttk.Button(self.root, text="Restart", command=self.restart_monitoring).pack(pady=10)
+        self.title_label = tk.Label(self.root, text="Instructions:", font=("Arial", 16, "bold"))
+        self.title_label.pack(pady=5)
+        self.title_label = tk.Label(self.root, text=instructions, font=("Arial", 11))
+        self.title_label.pack(pady=10)
+        # Replace Label with Text widget for selectable text
+        self.instructions_text = tk.Text(self.root, wrap='word', height=1, width=50, font=("Arial", 8))
+        self.instructions_text.insert('1.0', report)
+        self.instructions_text.config(state='disabled')  # Make the text widget read-only
+        self.instructions_text.pack(pady=10)
+
+    def update_typing_delay(self, *_):
+        self.typing_delay = self.speed_var.get()
+
+    def toggle_human_typing(self):
+        if self.checkbox_var.get():
+            self.speed_frame.pack(pady=5)
+            self.speed_label.pack()
+            self.speed_slider.pack()
+            self.speed_labels.pack()
+            self.humantype = True
+        else:
+            self.speed_frame.pack_forget()
+            self.humantype = False
+
+    def setup_keyboard_listener(self):
+        listener = Listener(on_press=self.on_press)
+        listener.start()
+
+    def fast_type(self, text):
+        for char in text:
+            if self.cancel_typing.is_set():
+                return
+            if char == '\n':
+                keyboard_controller.press(Key.enter)
+                keyboard_controller.release(Key.enter)
+            else:
+                keyboard_controller.press(char)
+                keyboard_controller.release(char)
+            time.sleep(0.01)
+
+    def type_text_human_like(self, text):
+        for char in text:
+            if self.cancel_typing.is_set():
+                return
+            keyboard_controller.tap(Key.enter if char == "\n" else char)
+            time.sleep(0.01 + random.uniform(0, self.typing_delay))
+
+
+    def remove_indents(self, text):
+        return "\n".join(line.lstrip() for line in text.splitlines())
+
+    def monitor_clipboard_and_type(self, api_key, model_name, language):
+        instruction = f"Return only {language} code, without Markdown or comments."
+        if language.casefold() == "java":
+            instruction += " Use Scanner for input and omit the public class modifier."
+
+        try:
+            with genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=30000)) as client:
+                self.previous_clipboard_content = pyperclip.paste()
+                while not self.stop_typing:
+                    prompt = pyperclip.paste()
+                    if prompt != self.previous_clipboard_content:
+                        self.previous_clipboard_content = prompt
+                        if prompt.strip():
+                            self.cancel_typing.clear()
+                            if self.stop_typing:
+                                return
+                            response = client.models.generate_content(
+                                model=model_name,
+                                contents=prompt,
+                                config=types.GenerateContentConfig(system_instruction=instruction),
+                            )
+                            if response.text and not self.cancel_typing.is_set():
+                                self.type_into_editor(response.text)
+                    time.sleep(0.5)
+        except Exception as error:
+            message = f"AutoCode stopped ({type(error).__name__}). Check your API key, model, and connection."
+            if not self.stop_typing:
+                self.root.after(0, messagebox.showerror, "AutoCode", message)
+
+    def type_into_editor(self, code):
+        if self.cancel_typing.is_set():
+            return
+        keyboard_controller.tap(Key.tab)
+        if self.cancel_typing.wait(0.5):
+            return
+        pyautogui.hotkey("command" if os_name == "Darwin" else "ctrl", "a")
+        if self.humantype:
+            self.type_text_human_like(code)
+        else:
+            self.fast_type(code)
 
     def start_monitoring(self):
-        if self.worker is not None and self.worker.is_alive():
+        if self.monitor_thread is not None and self.monitor_thread.is_alive():
             return
         api_key = os.environ.get("GEMINI_API_KEY", "").strip()
         if not api_key:
-            messagebox.showerror("Gemini API key", "Set GEMINI_API_KEY before starting AutoCode.")
+            messagebox.showerror("AutoCode", "Set GEMINI_API_KEY before launching AutoCode.")
             return
-        model_name = self.model.get().strip()
-        language = self.language.get().strip()
+        model_name = self.model_var.get().strip()
+        language = self.lang_var.get().strip()
         if not model_name or not language:
-            messagebox.showerror("AutoCode", "Choose a model and language first.")
+            messagebox.showerror("AutoCode", "Choose a model and language.")
             return
 
-        delay = self.speed.get() if self.adjustable_speed.get() else 0
-        self.stop_requested.clear()
-        self.cancel_typing.clear()
-        self.start_button.state(["disabled"])
-        self.stop_button.state(["!disabled"])
-        self.status.set("Starting clipboard monitor…")
-        self.worker = threading.Thread(
-            target=self.monitor_clipboard, args=(api_key, model_name, language, delay),
+        self.stop_typing = False
+        self.monitor_thread = threading.Thread(
+            target=self.monitor_clipboard_and_type,
+            args=(api_key, model_name, language),
             daemon=True,
         )
-        self.worker.start()
+        self.monitor_thread.start()
 
-    def monitor_clipboard(self, api_key, model_name, language, delay):
-        try:
-            instruction = f"Output only {language} code, without Markdown, comments, or indentation."
-            if language.casefold() == "java":
-                instruction += " Use Scanner for input and omit the public class modifier."
-            genai.configure(api_key=api_key)
-            model = genai.GenerativeModel(model_name=model_name, system_instruction=instruction)
-            previous_text = pyperclip.paste()
-            self.messages.put("Monitoring clipboard")
-
-            while not self.stop_requested.wait(0.5):
-                text = pyperclip.paste()
-                if not text.strip() or text == previous_text:
-                    previous_text = text
-                    continue
-                previous_text = text
-                self.cancel_typing.clear()
-                if self.stop_requested.is_set():
-                    return
-
-                self.messages.put("Generating code…")
-                response = model.generate_content(text, request_options={"timeout": 30})
-                if not self.cancel_typing.is_set():
-                    code = "\n".join(line.lstrip() for line in response.text.splitlines())
-                    if code.strip():
-                        self.messages.put("Typing code…")
-                        self.type_into_editor(code, delay)
-                self.messages.put("Monitoring clipboard")
-        except Exception as error:
-            self.messages.put(f"Stopped after an error ({type(error).__name__}). Check the model, API key, and connection.")
-
-    def type_into_editor(self, code, delay):
-        if self.cancel_typing.is_set():
-            return
-        self.keyboard.tap(Key.tab)
-        if self.cancel_typing.wait(0.5):
-            return
-        pyautogui.hotkey(self.modifier, "a")
-        if self.cancel_typing.wait(2):
-            return
-
-        for char in code:
-            if self.cancel_typing.is_set():
-                return
-            self.keyboard.tap(Key.enter if char == "\n" else char)
-            if self.cancel_typing.wait(0.01 + random.uniform(0, delay)):
-                return
-
-    def on_key_press(self, key):
-        if getattr(key, "char", None) == "~":
-            self.cancel_typing.set()
-
-    def stop_monitoring(self):
-        self.stop_requested.set()
+    def stop_typing_text(self):
         self.cancel_typing.set()
-        self.stop_button.state(["disabled"])
-        self.status.set("Stopping…")
 
-    def update_status(self):
+
+
+    def on_press(self, key):
         try:
-            while True:
-                message = self.messages.get_nowait()
-                if not self.stop_requested.is_set():
-                    self.status.set(message)
-        except Empty:
+            if key.char == '~':
+                self.stop_typing_text()
+        except AttributeError:
             pass
-
-        if self.worker is not None and not self.worker.is_alive():
-            self.worker = None
-            self.start_button.state(["!disabled"])
-            self.stop_button.state(["disabled"])
-            if self.stop_requested.is_set():
-                self.status.set("Ready")
-        self.root.after(100, self.update_status)
-
-    def close(self):
-        self.stop_monitoring()
-        self.listener.stop()
-        self.root.destroy()
 
     def run(self):
         self.root.mainloop()
 
-
 if __name__ == "__main__":
-    CodeTypingBot().run()
+    bot = CodeTypingBot()
+    bot.run()
