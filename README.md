@@ -20,7 +20,7 @@ From the repository directory, in Windows PowerShell:
 ```powershell
 py -m pip install -r requirements.txt
 $env:GEMINI_API_KEY = "your-api-key"
-py src/autocode.py
+py autocode.py
 ```
 
 Enter a Gemini model available to your API key. The preset model names are
@@ -31,9 +31,5 @@ so that the next field can be safely replaced.
 
 | Path | Contents |
 | --- | --- |
-| [`src/`](src/) | Runnable Tkinter client. Start with [`autocode.py`](src/autocode.py). |
-| [`archive/`](archive/) | February 2025 source snapshot, including the original desktop clients and Flask upload server. |
+| [`autocode.py`](autocode.py) | Tkinter desktop client and application entry point. |
 | [`requirements.txt`](requirements.txt) | Python dependencies for the desktop client. |
-
-See the [archive notes](archive/README.md) for the original entry points and
-snapshot details.
