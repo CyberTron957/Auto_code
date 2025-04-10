@@ -20,23 +20,20 @@ From the repository directory, in Windows PowerShell:
 ```powershell
 py -m pip install -r requirements.txt
 $env:GEMINI_API_KEY = "your-api-key"
-py windows.py
+py src/autocode.py
 ```
 
 Enter a Gemini model available to your API key. The preset model names are
 from the original prototype. Use a scratch editor or form for your first run
 so that the next field can be safely replaced.
 
-## Source
+## Repository layout
 
-| File | What it contains |
+| Path | Contents |
 | --- | --- |
-| [Windows client](windows.py) | The desktop entry point and clipboard-to-editor workflow |
-| [Archived Tkinter client](archive/tkinter/new_gemini.py) | The desktop experiment with session analytics |
-| [Archived Windows variant](archive/tkinter/windows.py) | The Windows script from the February 2025 snapshot |
-| [Archived Flask server](archive/tkinter/server.py) | The upload endpoint for analytics and logs |
+| [`src/`](src/) | Runnable Tkinter client. Start with [`autocode.py`](src/autocode.py). |
+| [`archive/`](archive/) | February 2025 source snapshot, including the original desktop clients and Flask upload server. |
+| [`requirements.txt`](requirements.txt) | Python dependencies for the desktop client. |
 
-This repository preserves the prototype as a historical project. The
-[archive notes](archive/README.md) describe the snapshot and its configuration
-placeholders. The archived clients may reference services that have since
-retired.
+See the [archive notes](archive/README.md) for the original entry points and
+snapshot details.

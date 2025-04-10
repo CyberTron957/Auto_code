@@ -1,9 +1,14 @@
 # AutoCode source archive
 
 This folder preserves the February 6, 2025 AutoCode snapshot from local
-commit `50129cf`. It contains the Tkinter desktop client, the Windows
-variant, and the Flask server that received analytics uploads.
+commit `50129cf`.
 
-The root `windows.py` is the version already published in this repository.
-The archive replaces embedded credentials with placeholders. The original
-code may reference services that have since retired.
+| File | Role |
+| --- | --- |
+| [`tkinter/new_gemini.py`](tkinter/new_gemini.py) | Original Tkinter client with session analytics |
+| [`tkinter/windows.py`](tkinter/windows.py) | Historical Windows variant |
+| [`tkinter/server.py`](tkinter/server.py) | Flask server for analytics and log uploads |
+
+The runnable desktop client is [`src/autocode.py`](../src/autocode.py).
+The archived files use placeholders for embedded credentials and may reference
+services that have since retired.
